@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>DOM Pagination Task</title>
+  <style>
+    /* Layout */
+    :root {
+      --bg: #f6f8fa;
+      --card: #ffffff;
+      --muted: #6b7280;
+      --accent: #2563eb;
+      --accent-2: #0ea5a4;
+      --border: #e6e9ef;
+      --radius: 10px;
+    }
+    html,body { height:100%; margin:0; font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial; background:var(--bg); color:#0f172a; }
+    .wrap {
+      max-width:900px;
+      margin:36px auto;
+      padding:20px;
+    }
+
+    .card {
+      background:var(--card);
+      border-radius:var(--radius);
+      box-shadow: 0 6px 20px rgba(12,20,30,0.06);
+      padding:20px;
+      border:1px solid var(--border);
+    }
+
+    header h1 {
+      margin:0 0 8px 0; font-size:20px;
+    }
+    header p { margin:0; color:var(--muted); font-size:13px; }
+
+    /* list */
+    .list {
+      margin-top:18px;
+      display:grid;
+      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+      gap:12px;
+    }
+    .item {
+      padding:12px;
+      border-radius:8px;
+      border:1px solid var(--border);
+      display:flex;
+      flex-direction:column;
+      gap:6px;
+      background:linear-gradient(180deg, rgba(255,255,255,1), rgba(250,251,255,1));
+    }
+    .item .title { font-weight:600; font-size:14px; }
+    .item .email { font-size:13px; color:var(--muted); }
+
+    /* pagination */
+    .pagination-wrap {
+      margin-top:18px;
+      display:flex;
+      justify-content:center;
+      align-items:center;
+      gap:12px;
+      flex-wrap:wrap;
+    }
+
+    .pager {
+      display:inline-flex;
+      gap:6px;
+      align-items:center;
+    }
+
+    .btn {
+      min-width:38px;
+      height:38px;
+      border-radius:8px;
+      border:1px solid var(--border);
+      display:inline-flex;
+      align-items:center;
+      justify-content:center;
+      font-weight:600;
+      cursor:pointer;
+      background:transparent;
+      padding:0 10px;
+      user-select:none;
+    }
+    .btn[aria-current="true"] {
+      background: linear-gradient(180deg,var(--accent), #1349d8);
+      color:white;
+      border-color: rgba(19,73,216,0.9);
+      box-shadow: 0 6px 20px rgba(37,99,235,0.18);
+    }
+    .btn:disabled {
+      opacity:0.45;
+      cursor:not-allowed;
+    }
+
+    .controls {
+      display:flex;
+      gap:8px;
+      align-items:center;
+      margin-left:8px;
+    }
+
+    /* small helper */
+    .meta {
+      margin-top:10px;
+      color:var(--muted);
+      font-size:13px;
+      display:flex;
+      justify-content:space-between;
+      align-items:center;
+      gap:10px;
+    }
+
+    /* responsiveness */
+    @media (max-width:520px){
+      .list { grid-template-columns: 1fr; }
+      .btn { min-width:34px; height:34px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card" id="app-root">
+      <!-- All content will be created by DOM -->
+    </div>
+  </div>
+
+  <!-- Required test-suite: place inside body as requested -->
+  <script src="https://app.zenclass.in/sheets/v1/js/zen/suite/bundle.js"></script>
+
+  <script>
+  (function () {
+    // RAW JSON URL from the gist
+    const DATA_URL = 'https://gist.githubusercontent.com/rvsp/add40254aa126f045837fa5b51f47f1f/raw/pagination.json';
+
+    // Config
+    const PAGE_SIZE = 10;
+
+    // Root container
+    const root = document.getElementById('app-root');
+
+    // Create header/title via DOM
+    const header = document.createElement('header');
+    const title = document.createElement('h1');
+    title.textContent = 'DOM Pagination — Created with pure DOM';
+    const desc = document.createElement('p');
+    desc.textContent = 'Data fetched from the provided gist. All UI elements (list & pagination) are created using DOM methods.';
+    header.appendChild(title);
+    header.appendChild(desc);
+    root.appendChild(header);
+
+    // A container for list and pagination
+    const listContainer = document.createElement('div');
+    listContainer.className = 'list';
+    listContainer.id = 'data-list';
+    root.appendChild(listContainer);
+
+    // Meta row (shows current page / total pages)
+    const meta = document.createElement('div');
+    meta.className = 'meta';
+    const metaLeft = document.createElement('div');
+    const metaRight = document.createElement('div');
+    meta.appendChild(metaLeft);
+    meta.appendChild(metaRight);
+    root.appendChild(meta);
+
+    // Pagination wrapper
+    const paginationWrap = document.createElement('div');
+    paginationWrap.className = 'pagination-wrap';
+    const pager = document.createElement('div');
+    pager.className = 'pager';
+    paginationWrap.appendChild(pager);
+
+    // Add pagination to root
+    root.appendChild(paginationWrap);
+
+    // State
+    let data = [];
+    let currentPage = 1;
+    let pageSize = PAGE_SIZE;
+    let totalPages = 1;
+
+    // Utility - create element with attrs
+    function el(tag, attrs = {}, text) {
+      const e = document.createElement(tag);
+      Object.keys(attrs).forEach(k => {
+        if (k === 'class') e.className = attrs[k];
+        else if (k.startsWith('data-')) e.setAttribute(k, attrs[k]);
+        else if (k === 'html') e.innerHTML = attrs[k];
+        else e.setAttribute(k, attrs[k]);
+      });
+      if (text !== undefined) e.textContent = text;
+      return e;
+    }
+
+    // Render functions
+    function renderList() {
+      listContainer.innerHTML = '';
+      const start = (currentPage - 1) * pageSize;
+      const pageItems = data.slice(start, start + pageSize);
+
+      if (pageItems.length === 0) {
+        const empty = el('div', {class: 'item'}, 'No data to display');
+        listContainer.appendChild(empty);
+        return;
+      }
+
+      pageItems.forEach(item => {
+        const card = el('article', {class: 'item'});
+        const title = el('div', {class: 'title'}, `${item.id}. ${item.name}`);
+        const email = el('div', {class: 'email'}, item.email || '');
+        card.appendChild(title);
+        card.appendChild(email);
+        listContainer.appendChild(card);
+      });
+
+      metaLeft.textContent = `Showing ${start + 1} - ${Math.min(start + pageSize, data.length)} of ${data.length}`;
+      metaRight.textContent = `Page ${currentPage} of ${totalPages}`;
+    }
+
+    // Pagination controls with windowing
+    function renderPagination() {
+      pager.innerHTML = '';
+
+      function makeBtn(content, ariaLabel, disabled) {
+        const b = el('button', {class: 'btn', 'aria-label': ariaLabel}, content);
+        if (disabled) b.disabled = true;
+        return b;
+      }
+
+      const prev = makeBtn('Prev', 'Previous page', currentPage === 1);
+      prev.addEventListener('click', () => {
+        if (currentPage > 1) {
+          currentPage--;
+          update();
+          prev.focus();
+        }
+      });
+      pager.appendChild(prev);
+
+      // Show limited window of page numbers (e.g. max 7)
+      const maxButtons = 7;
+      let start = Math.max(1, currentPage - Math.floor(maxButtons/2));
+      let end = start + maxButtons - 1;
+      if (end > totalPages) {
+        end = totalPages;
+        start = Math.max(1, end - maxButtons + 1);
+      }
+
+      if (start > 1) {
+        const first = el('button', {class: 'btn'}, '1');
+        first.addEventListener('click', () => { currentPage = 1; update(); first.focus(); });
+        pager.appendChild(first);
+        if (start > 2) {
+          const dots = el('div', {}, '…');
+          dots.style.padding = '0 6px';
+          pager.appendChild(dots);
+        }
+      }
+
+      for (let i = start; i <= end; i++) {
+        const pbtn = el('button', {class: 'btn'}, String(i));
+        if (i === currentPage) pbtn.setAttribute('aria-current', 'true');
+        pbtn.addEventListener('click', () => {
+          currentPage = i;
+          update();
+          pbtn.focus();
+        });
+        pager.appendChild(pbtn);
+      }
+
+      if (end < totalPages) {
+        if (end < totalPages - 1) {
+          const dots = el('div', {}, '…');
+          dots.style.padding = '0 6px';
+          pager.appendChild(dots);
+        }
+        const last = el('button', {class: 'btn'}, String(totalPages));
+        last.addEventListener('click', () => { currentPage = totalPages; update(); last.focus(); });
+        pager.appendChild(last);
+      }
+
+      const next = makeBtn('Next', 'Next page', currentPage === totalPages);
+      next.addEventListener('click', () => {
+        if (currentPage < totalPages) {
+          currentPage++;
+          update();
+          next.focus();
+        }
+      });
+      pager.appendChild(next);
+
+      // page size controls
+      const controls = el('div', {class: 'controls'});
+      const label = el('span', {}, 'Per page:');
+      const sizeSelect = el('select', {class: 'btn', 'aria-label': 'Select page size'});
+      [5,10,15,20].forEach(sz => {
+        const opt = el('option', {}, sz);
+        opt.value = sz;
+        if (sz === pageSize) opt.selected = true;
+        sizeSelect.appendChild(opt);
+      });
+      sizeSelect.addEventListener('change', (ev) => {
+        pageSize = parseInt(ev.target.value, 10);
+        totalPages = Math.max(1, Math.ceil(data.length / pageSize));
+        currentPage = 1;
+        update();
+      });
+      controls.appendChild(label);
+      controls.appendChild(sizeSelect);
+      paginationWrap.appendChild(controls);
+    }
+
+    function update() {
+      totalPages = Math.max(1, Math.ceil(data.length / pageSize));
+      if (currentPage > totalPages) currentPage = totalPages;
+      renderList();
+      renderPagination();
+    }
+
+    // Fetch data (with fallback)
+    function fetchData() {
+      fetch(DATA_URL, {cache: 'no-cache'})
+        .then(r => {
+          if (!r.ok) throw new Error('Failed to fetch JSON');
+          return r.json();
+        })
+        .then(json => {
+          if (!Array.isArray(json)) throw new Error('Invalid JSON format');
+          data = json;
+          totalPages = Math.max(1, Math.ceil(data.length / pageSize));
+          currentPage = 1;
+          update();
+        })
+        .catch(err => {
+          console.warn('Could not fetch remote data, using fallback sample', err);
+          // fallback small sample
+          data = [
+            { id: 1, name: 'Sample User', email: 'sample@example.com' },
+            { id: 2, name: 'Another User', email: 'another@example.com' },
+            { id: 3, name: 'Third User', email: 'third@example.com' }
+          ];
+          totalPages = Math.max(1, Math.ceil(data.length / pageSize));
+          currentPage = 1;
+          update();
+        });
+    }
+
+    // Kickoff
+    fetchData();
+
+    // Expose update function for test suites if they need (non-invasive)
+    window.__domPagination = { update, getState: () => ({dataLength: data.length, pageSize, currentPage, totalPages}) };
+
+  })();
+  </script>
+</body>
+</html>
